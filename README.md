@@ -71,6 +71,14 @@ try {
 }
 ```
 
+## RPC protocol
+
+The PHP client and the plugin talk protobuf, so both must come from the same Thumper version.
+The optional `ext-protobuf` PHP extension makes the client faster.
+
+Header and argument values reach RabbitMQ with their PHP type. Pass numeric ones such as
+`x-opt-delivery-time` or `x-message-ttl` as `int`: RabbitMQ ignores or rejects them as `float` or `string`.
+
 ## Development
 
 The project is setup to have the dev env in docker.
@@ -97,4 +105,10 @@ And all normal commands are wrapped in `make` commands.
 - Review the make commands.
   ```bash
   make help
+  ```
+
+- Regenerate the protobuf code after a change of [proto/thumper/v1/thumper.proto](proto/thumper/v1/thumper.proto).
+  The generated code is committed.
+  ```bash
+  make proto
   ```

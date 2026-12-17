@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/HonkLegion/thumper/amqp"
+	thumperv1 "github.com/HonkLegion/thumper/proto/thumper/v1"
 	amqp091 "github.com/rabbitmq/amqp091-go"
 )
 
@@ -16,18 +17,9 @@ const (
 	errKindConnection = "connection" // no usable connection to the broker
 )
 
-// Result is the reply of the RabbitMQ RPC methods. RoadRunner's RPC passes a Go error
-// to the worker as text only, so RabbitMQ errors are returned in the reply.
-// An empty Kind means success.
-type Result struct {
-	Kind   string `msgpack:"alias:kind" json:"kind"`
-	Code   int    `msgpack:"alias:code" json:"code"`
-	Reason string `msgpack:"alias:reason" json:"reason"`
-}
-
-// set stores a RabbitMQ error in the reply and returns nil.
+// setResult stores a RabbitMQ error in the reply and returns nil.
 // Any other error is returned unchanged.
-func (r *Result) set(err error) error {
+func setResult(out *thumperv1.Result, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -35,14 +27,14 @@ func (r *Result) set(err error) error {
 	var amqpErr *amqp091.Error
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		*r = Result{Kind: errKindTimeout, Reason: err.Error()}
+		out.Kind, out.Reason = errKindTimeout, err.Error()
 	case errors.Is(err, amqp.ErrNacked):
-		*r = Result{Kind: errKindNack, Reason: err.Error()}
+		out.Kind, out.Reason = errKindNack, err.Error()
 	// amqp091.ErrClosed is an *amqp091.Error too, so it has to be matched before the broker errors
 	case errors.Is(err, amqp.ErrClosed), errors.Is(err, amqp091.ErrClosed):
-		*r = Result{Kind: errKindConnection, Reason: err.Error()}
+		out.Kind, out.Reason = errKindConnection, err.Error()
 	case errors.As(err, &amqpErr):
-		*r = Result{Kind: errKindAMQP, Code: amqpErr.Code, Reason: amqpErr.Reason}
+		out.Kind, out.Code, out.Reason = errKindAMQP, int32(amqpErr.Code), amqpErr.Reason
 	default:
 		return err
 	}

@@ -28,3 +28,7 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY --from=golangci/golangci-lint:v2.15.0-alpine /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 
 RUN go install github.com/cespare/reflex@v0.3
+
+RUN apt-get update && apt-get install -y protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/* \
+    && go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12

@@ -1,4 +1,4 @@
-.PHONY: help test test-cover test-cover-html
+.PHONY: help test test-cover test-cover-html proto
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'
@@ -32,6 +32,13 @@ test-cover: ## run go tests with coverage summary
 test-cover-html: test-cover ## open the html coverage report in a browser
 	docker compose run --no-deps --rm -w /plugin consumer go tool cover -html=coverage.out -o coverage.html
 	xdg-open coverage.html
+
+proto: ## generate go and php code from proto/thumper/v1/thumper.proto
+	docker compose run --no-deps --rm -w /plugin consumer sh -euc '\
+		rm -rf proto/php && mkdir -p proto/php && \
+		protoc -I proto --go_out=. --go_opt=module=github.com/HonkLegion/thumper --php_out=proto/php proto/thumper/v1/thumper.proto && \
+		mv proto/php/Thumper/Proto/* proto/php/ && rmdir proto/php/Thumper/Proto proto/php/Thumper && \
+		chown -R "$(shell id -u):$(shell id -g)" proto'
 
 mod-tidy: ## run go mod tidy
 	docker compose run --no-deps --rm -w /plugin consumer go mod tidy
