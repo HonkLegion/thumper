@@ -2,7 +2,7 @@ module github.com/HonkLegion/thumper
 
 go 1.27
 
-toolchain go1.27.3
+toolchain go1.27.5
 
 require (
 	github.com/prometheus/client_golang v1.23.2
