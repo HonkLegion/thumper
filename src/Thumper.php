@@ -4,8 +4,26 @@ declare(strict_types=1);
 
 namespace Thumper;
 
+use Google\Protobuf\Duration;
+use Google\Protobuf\GPBEmpty;
+use Google\Protobuf\Internal\Message as ProtoMessage;
+use Spiral\Goridge\RPC\Codec\ProtobufCodec;
 use Spiral\Goridge\RPC\RPCInterface;
 use Thumper\Exception\ThumperException;
+use Thumper\Proto\BindQueueRequest;
+use Thumper\Proto\ConsumerRequest;
+use Thumper\Proto\ConsumerStatus;
+use Thumper\Proto\DeclareExchangeRequest;
+use Thumper\Proto\DeclareQueueRequest;
+use Thumper\Proto\PublishRequest;
+use Thumper\Proto\Result;
+use Thumper\Proto\SetConcurrencyRequest;
+use Thumper\Proto\SetWorkersRequest;
+use Thumper\Proto\StatusResponse as StatusResponseMessage;
+use Thumper\Proto\Table;
+use Thumper\Proto\Value;
+use Thumper\Proto\ValueList;
+use Thumper\Proto\WorkerStatus;
 
 /**
  * @phpstan-import-type StatusResponse from ThumperInterface
@@ -18,7 +36,7 @@ class Thumper implements ThumperInterface
 
     public function __construct(RPCInterface $rpc)
     {
-        $this->rpc = $rpc->withServicePrefix(self::SERVICE_NAME);
+        $this->rpc = $rpc->withServicePrefix(self::SERVICE_NAME)->withCodec(new ProtobufCodec());
     }
 
     /**
@@ -32,14 +50,17 @@ class Thumper implements ThumperInterface
         array $headers = [],
         ?float $timeout = null,
     ): void {
-        $this->assertStringKeys($headers, 'Header');
-        $payload = \compact('exchange', 'key', 'contentType', 'body');
-        if ($headers !== []) {
-            $payload['headers'] = $headers;
+        $request = new PublishRequest();
+        $request->setExchange($exchange);
+        $request->setKey($key);
+        $request->setContentType($contentType);
+        $request->setBody($body);
+        $request->setHeaders($this->toFields($headers, 'Header'));
+        if ($timeout !== null) {
+            $request->setTimeout($this->toDuration($timeout));
         }
 
-        $this->addTimeout($payload, $timeout);
-        $this->callAmqp('Publish', $payload);
+        $this->callAmqp('Publish', $request);
     }
 
     /**
@@ -47,33 +68,72 @@ class Thumper implements ThumperInterface
      */
     public function status(): array
     {
-        /** @phpstan-ignore cast.string */
-        $json = (string) $this->rpc->call('Status', false);
+        $response = $this->call('Status', new GPBEmpty(), StatusResponseMessage::class);
 
-        /** @var StatusResponse $status */
-        $status = \json_decode($json, true, flags: \JSON_THROW_ON_ERROR);
+        /** @var iterable<string, ConsumerStatus> $consumerStatuses */
+        $consumerStatuses = $response->getConsumers();
+        /** @var iterable<WorkerStatus> $workerStatuses */
+        $workerStatuses = $response->getWorkers();
 
-        return $status;
+        $consumers = [];
+        foreach ($consumerStatuses as $name => $consumer) {
+            $consumers[$name] = [
+                'queue' => $consumer->getQueue(),
+                'enabled' => $consumer->getEnabled(),
+                'running' => $consumer->getRunning(),
+                'concurrency' => $consumer->getConcurrency(),
+                'prefetch' => $consumer->getPrefetch(),
+            ];
+        }
+
+        $workers = [];
+        foreach ($workerStatuses as $worker) {
+            $workers[] = [
+                'pid' => (int) $worker->getPid(),
+                'status' => (int) $worker->getStatus(),
+                'numExecs' => (int) $worker->getNumExecs(),
+                'created' => (int) $worker->getCreated(),
+                'memoryUsage' => (int) $worker->getMemoryUsage(),
+                'CPUPercent' => $worker->getCpuPercent(),
+                'command' => $worker->getCommand(),
+                'statusStr' => $worker->getStatusStr(),
+            ];
+        }
+
+        return ['consumers' => $consumers, 'workers' => $workers];
     }
 
     public function setWorkerCount(int $count): void
     {
-        $this->rpc->call('SetWorkers', ['workers' => $count]);
+        $request = new SetWorkersRequest();
+        $request->setWorkers($count);
+
+        $this->call('SetWorkers', $request, GPBEmpty::class);
     }
 
     public function setConsumerConcurrency(string $name, int $concurrency): void
     {
-        $this->rpc->call('SetConcurrency', \compact('name', 'concurrency'));
+        $request = new SetConcurrencyRequest();
+        $request->setName($name);
+        $request->setConcurrency($concurrency);
+
+        $this->call('SetConcurrency', $request, GPBEmpty::class);
     }
 
     public function enableConsumer(string $name): void
     {
-        $this->rpc->call('EnableConsumer', \compact('name'));
+        $request = new ConsumerRequest();
+        $request->setName($name);
+
+        $this->call('EnableConsumer', $request, GPBEmpty::class);
     }
 
     public function disableConsumer(string $name): void
     {
-        $this->rpc->call('DisableConsumer', \compact('name'));
+        $request = new ConsumerRequest();
+        $request->setName($name);
+
+        $this->call('DisableConsumer', $request, GPBEmpty::class);
     }
 
     /**
@@ -89,15 +149,19 @@ class Thumper implements ThumperInterface
         array $args = [],
         ?float $timeout = null,
     ): void {
-        $this->assertStringKeys($args, 'Argument');
-        $payload = \compact('name', 'durable', 'autoDelete', 'internal', 'noWait');
-        $payload['kind'] = $type;
-        if ($args !== []) {
-            $payload['args'] = $args;
+        $request = new DeclareExchangeRequest();
+        $request->setName($name);
+        $request->setKind($type);
+        $request->setDurable($durable);
+        $request->setAutoDelete($autoDelete);
+        $request->setInternal($internal);
+        $request->setNoWait($noWait);
+        $request->setArgs($this->toFields($args, 'Argument'));
+        if ($timeout !== null) {
+            $request->setTimeout($this->toDuration($timeout));
         }
 
-        $this->addTimeout($payload, $timeout);
-        $this->callAmqp('DeclareExchange', $payload);
+        $this->callAmqp('DeclareExchange', $request);
     }
 
     /**
@@ -112,14 +176,18 @@ class Thumper implements ThumperInterface
         array $args = [],
         ?float $timeout = null,
     ): void {
-        $this->assertStringKeys($args, 'Argument');
-        $payload = \compact('name', 'durable', 'autoDelete', 'exclusive', 'noWait');
-        if ($args !== []) {
-            $payload['args'] = $args;
+        $request = new DeclareQueueRequest();
+        $request->setName($name);
+        $request->setDurable($durable);
+        $request->setAutoDelete($autoDelete);
+        $request->setExclusive($exclusive);
+        $request->setNoWait($noWait);
+        $request->setArgs($this->toFields($args, 'Argument'));
+        if ($timeout !== null) {
+            $request->setTimeout($this->toDuration($timeout));
         }
 
-        $this->addTimeout($payload, $timeout);
-        $this->callAmqp('DeclareQueue', $payload);
+        $this->callAmqp('DeclareQueue', $request);
     }
 
     /**
@@ -133,65 +201,117 @@ class Thumper implements ThumperInterface
         array $args = [],
         ?float $timeout = null,
     ): void {
-        $this->assertStringKeys($args, 'Argument');
-        $payload = \compact('queue', 'exchange', 'key', 'noWait');
-        if ($args !== []) {
-            $payload['args'] = $args;
+        $request = new BindQueueRequest();
+        $request->setQueue($queue);
+        $request->setExchange($exchange);
+        $request->setKey($key);
+        $request->setNoWait($noWait);
+        $request->setArgs($this->toFields($args, 'Argument'));
+        if ($timeout !== null) {
+            $request->setTimeout($this->toDuration($timeout));
         }
 
-        $this->addTimeout($payload, $timeout);
-        $this->callAmqp('BindQueue', $payload);
+        $this->callAmqp('BindQueue', $request);
     }
 
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function addTimeout(array &$payload, ?float $timeout): void
+    private function toDuration(float $timeout): Duration
     {
-        if ($timeout === null) {
-            return;
-        }
-
         $nanoseconds = $timeout * 1_000_000_000;
         if (!\is_finite($timeout) || $timeout <= 0 || $nanoseconds >= \PHP_INT_MAX) {
             throw new \InvalidArgumentException('Timeout must be positive, finite, and fit in an integer number of nanoseconds');
         }
 
-        $payload['timeout'] = \max(1, (int) $nanoseconds);
+        $nanoseconds = \max(1, (int) $nanoseconds);
+
+        $duration = new Duration();
+        $duration->setSeconds(\intdiv($nanoseconds, 1_000_000_000));
+        $duration->setNanos($nanoseconds % 1_000_000_000);
+
+        return $duration;
     }
 
     /**
      * Calls a RabbitMQ method of the plugin. The plugin reports a RabbitMQ error in the reply.
      *
      * @param non-empty-string $method
-     * @param array<string, mixed> $payload
      *
      * @throws ThumperException
      */
-    private function callAmqp(string $method, array $payload): void
+    private function callAmqp(string $method, ProtoMessage $request): void
     {
-        $result = $this->rpc->call($method, $payload);
+        $result = $this->call($method, $request, Result::class);
 
-        if (!\is_array($result) || !\is_string($result['kind'] ?? null) || $result['kind'] === '') {
+        if ($result->getKind() === '') {
             return;
         }
 
-        throw ThumperException::create(
-            $result['kind'],
-            \is_int($result['code'] ?? null) ? $result['code'] : 0,
-            \is_string($result['reason'] ?? null) ? $result['reason'] : '',
-        );
+        throw ThumperException::create($result->getKind(), $result->getCode(), $result->getReason());
+    }
+
+    /**
+     * @template T of ProtoMessage
+     *
+     * @param non-empty-string $method
+     * @param class-string<T> $reply
+     *
+     * @return T
+     */
+    private function call(string $method, ProtoMessage $request, string $reply): ProtoMessage
+    {
+        $result = $this->rpc->call($method, $request, $reply);
+
+        \assert($result instanceof $reply);
+
+        return $result;
     }
 
     /**
      * @param array<mixed, mixed> $map
+     *
+     * @return array<string, Value>
      */
-    private function assertStringKeys(array $map, string $label): void
+    private function toFields(array $map, string $label): array
     {
-        foreach (\array_keys($map) as $key) {
+        $fields = [];
+        foreach ($map as $key => $value) {
             if (!\is_string($key)) {
                 throw new \TypeError("{$label} keys must be strings");
             }
+
+            $fields[$key] = $this->toValue($value, $label);
         }
+
+        return $fields;
+    }
+
+    /**
+     * Each PHP type maps to one AMQP type, so an int reaches RabbitMQ as an integer
+     * and a float as a double. A string that is not valid UTF-8 is sent as bytes,
+     * a list array as an AMQP array and any other array as a nested table.
+     */
+    private function toValue(mixed $value, string $label): Value
+    {
+        $result = new Value();
+
+        if ($value === null) {
+            return $result;
+        }
+
+        match (true) {
+            \is_bool($value) => $result->setBoolValue($value),
+            \is_int($value) => $result->setIntValue($value),
+            \is_float($value) => $result->setFloatValue($value),
+            \is_string($value) => \preg_match('//u', $value) === 1
+                ? $result->setStringValue($value)
+                : $result->setBytesValue($value),
+            \is_array($value) => \array_is_list($value)
+                ? $result->setListValue((new ValueList())->setItems(
+                    \array_map(fn(mixed $item): Value => $this->toValue($item, $label), $value),
+                ))
+                : $result->setTableValue((new Table())->setFields($this->toFields($value, $label))),
+            default => throw new \TypeError("{$label} values must be null, scalars or arrays, " . \get_debug_type($value) . ' given'),
+        };
+
+        return $result;
     }
 }

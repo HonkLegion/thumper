@@ -2,7 +2,13 @@
     "repositories": [
         {
             "type": "path",
-            "url": "../../"
+            "url": "../../",
+            "options": {
+                "versions": {
+                    "honklegion/thumper": "dev-main"
+                },
+                "reference": "none"
+            }
         }
     ],
     "require": {

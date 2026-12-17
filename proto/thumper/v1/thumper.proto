@@ -1,0 +1,124 @@
+syntax = "proto3";
+
+package thumper.v1;
+
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/HonkLegion/thumper/proto/thumper/v1;thumperv1";
+option php_namespace = "Thumper\\Proto";
+option php_metadata_namespace = "Thumper\\Proto\\Metadata";
+
+// Value is one value of an AMQP field table. No kind set means null (AMQP void).
+// The kinds are explicit so that an integer stays an integer on the way to RabbitMQ:
+// it reads x-opt-delivery-time, x-message-ttl and similar only from integer fields.
+message Value {
+  oneof kind {
+    int64 int_value = 1;
+    double float_value = 2;
+    string string_value = 3;
+    bool bool_value = 4;
+    bytes bytes_value = 5;
+    Table table_value = 6;
+    ValueList list_value = 7;
+  }
+}
+
+message Table {
+  map<string, Value> fields = 1;
+}
+
+message ValueList {
+  repeated Value items = 1;
+}
+
+message PublishRequest {
+  string exchange = 1;
+  string key = 2;
+  string content_type = 3;
+  bytes body = 4;
+  map<string, Value> headers = 5;
+  // Unset means the plugin default.
+  google.protobuf.Duration timeout = 6;
+}
+
+message DeclareExchangeRequest {
+  string name = 1;
+  string kind = 2;
+  bool durable = 3;
+  bool auto_delete = 4;
+  bool internal = 5;
+  bool no_wait = 6;
+  map<string, Value> args = 7;
+  // Unset means the plugin default.
+  google.protobuf.Duration timeout = 8;
+}
+
+message DeclareQueueRequest {
+  string name = 1;
+  bool durable = 2;
+  bool auto_delete = 3;
+  bool exclusive = 4;
+  bool no_wait = 5;
+  map<string, Value> args = 6;
+  // Unset means the plugin default.
+  google.protobuf.Duration timeout = 7;
+}
+
+message BindQueueRequest {
+  string queue = 1;
+  string exchange = 2;
+  string key = 3;
+  bool no_wait = 4;
+  map<string, Value> args = 5;
+  // Unset means the plugin default.
+  google.protobuf.Duration timeout = 6;
+}
+
+// Result is the reply of the RabbitMQ methods. RoadRunner's RPC passes a Go error to the
+// worker as text only, so RabbitMQ errors are returned in the reply. An empty kind means success.
+message Result {
+  string kind = 1;
+  int32 code = 2;
+  string reason = 3;
+}
+
+message ConsumerStatus {
+  string queue = 1;
+  bool enabled = 2;
+  bool running = 3;
+  int32 concurrency = 4;
+  int32 prefetch = 5;
+}
+
+// WorkerStatus mirrors RoadRunner's process state of one PHP worker.
+message WorkerStatus {
+  int64 pid = 1;
+  int64 status = 2;
+  uint64 num_execs = 3;
+  // Unix time of the worker start, in nanoseconds.
+  int64 created = 4;
+  // Resident memory in bytes.
+  uint64 memory_usage = 5;
+  double cpu_percent = 6;
+  string command = 7;
+  string status_str = 8;
+}
+
+message StatusResponse {
+  // Keyed by consumer name.
+  map<string, ConsumerStatus> consumers = 1;
+  repeated WorkerStatus workers = 2;
+}
+
+message SetConcurrencyRequest {
+  string name = 1;
+  int32 concurrency = 2;
+}
+
+message SetWorkersRequest {
+  int32 workers = 1;
+}
+
+message ConsumerRequest {
+  string name = 1;
+}

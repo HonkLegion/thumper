@@ -2,15 +2,18 @@
     "name": "honklegion/thumper",
     "autoload": {
         "psr-4": {
+            "Thumper\\Proto\\": "proto/php/",
             "Thumper\\": "src/"
         }
     },
     "require": {
         "spiral/roadrunner-worker": "^3.5",
-        "spiral/goridge": "^4.2"
+        "spiral/goridge": "^4.2",
+        "google/protobuf": "^4.31 || ^5.34"
     },
     "suggest": {
-        "symfony/console": "Required to use the built-in Thumper CLI commands (^7.0)"
+        "symfony/console": "Required to use the built-in Thumper CLI commands (^7.0)",
+        "ext-protobuf": "Faster protobuf runtime, used in place of google/protobuf when loaded"
     },
     "require-dev": {
         "php": "^8.2",

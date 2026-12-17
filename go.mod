@@ -12,6 +12,7 @@ require (
 	github.com/roadrunner-server/errors v1.6.0
 	github.com/roadrunner-server/pool/v2 v2.0.0
 	github.com/shirou/gopsutil v3.21.11+incompatible
+	google.golang.org/protobuf v1.36.12
 )
 
 require (
@@ -43,5 +44,4 @@ require (
 	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 )
